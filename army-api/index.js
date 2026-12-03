@@ -13,7 +13,7 @@ const ADMIN_IDS = String(process.env.ADMIN_TELEGRAM_IDS || '891936733')
   .map(function (s) { return s.trim(); })
   .filter(Boolean);
 // Бессрочный доступ без прав админа (подруги и исключения).
-const FOREVER_IDS = String(process.env.FOREVER_TELEGRAM_IDS || '163381553,591051945,1018991144,5107937805,299076099,1135886871')
+const FOREVER_IDS = String(process.env.FOREVER_TELEGRAM_IDS || '163381553,591051945,1018991144,5107937805,299076099,1135886871,559827125')
   .split(',')
   .map(function (s) { return s.trim(); })
   .filter(Boolean);
@@ -3084,6 +3084,53 @@ async function sendChiminForeverPreviewToMainOnce() {
   } catch (e) {
     console.error('chimin forever preview failed', e);
   }
+}
+
+async function grantForeverForChiminOnce() {
+  const targetId = '559827125';
+  const metaRef = db.ref('bot_meta/foreverChimin_559827125_V1');
+  const metaSnap = await metaRef.get();
+  if (metaSnap.exists()) {
+    console.log('chimin forever already done', metaSnap.val());
+    return;
+  }
+  try {
+    await ensureUserRegistered(targetId);
+  } catch (regErr) {
+    console.error('chimin forever register failed', targetId, regErr);
+  }
+  const ref = subscriptionRef(targetId);
+  const snap = await ref.get();
+  const prev = snap.exists() ? (snap.val() || {}) : {};
+  const now = Date.now();
+  if (prev.forever === true) {
+    try {
+      await syncAccessToRegistry(targetId, prev);
+    } catch (e) {}
+    await metaRef.set({ at: now, to: targetId, skipped: true, reason: 'already-forever', notify: false });
+    console.log('chimin forever skipped, already forever', targetId);
+    return;
+  }
+  const entry = {
+    active: true,
+    trial: false,
+    forever: true,
+    expiresAt: null,
+    paidDays: null,
+    createdAt: prev.createdAt || now,
+    updatedAt: now,
+    note: 'chimin-love-forever',
+    promoUsed: true,
+    promoUsedAt: prev.promoUsedAt || now
+  };
+  await ref.set(entry);
+  try {
+    await syncAccessToRegistry(targetId, entry);
+  } catch (e) {
+    console.error('chimin forever registry sync failed', targetId, e);
+  }
+  await metaRef.set({ at: now, to: targetId, note: 'chimin-love-forever', notify: false });
+  console.log('chimin forever granted', targetId);
 }
 
 async function sendEarlyDonateForeverPreviewToTestOnce() {
@@ -6190,6 +6237,11 @@ app.listen(PORT, function () {
       console.error('chimin forever preview failed', e);
     });
   }, 8100);
+  setTimeout(function () {
+    grantForeverForChiminOnce().catch(function (e) {
+      console.error('chimin forever grant failed', e);
+    });
+  }, 8200);
   setTimeout(function () {
     sendEarlyDonateForeverToDonorOnce().catch(function (e) {
       console.error('early donate forever notify failed', e);
