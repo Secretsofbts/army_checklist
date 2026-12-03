@@ -2015,8 +2015,17 @@ app.get('/admin/check-access', async function (req, res) {
       starsPayments.sort(function (a, b) {
         return (b.at || 0) - (a.at || 0);
       });
+      const regSnap = await db.ref('user_registry/' + uid).get();
+      const reg = (regSnap.exists() && regSnap.val()) ? (regSnap.val() || {}) : null;
       users.push({
         userId: uid,
+        inRegistry: !!reg,
+        number: reg && reg.number ? reg.number : null,
+        firstSeen: reg && reg.firstSeen ? reg.firstSeen : null,
+        botStarted: !!(reg && (reg.botStarted === true || reg.botStartedAt)),
+        botStartedAt: reg && reg.botStartedAt ? reg.botStartedAt : null,
+        nickname: reg && reg.nickname ? reg.nickname : null,
+        tgUsername: reg && reg.tgUsername ? reg.tgUsername : null,
         subscriptionPath: 'subscriptions/' + uid,
         subscriptionExists: !!sub,
         forever: forever,
@@ -3094,6 +3103,18 @@ async function grantForeverForChiminOnce() {
     console.log('chimin forever already done', metaSnap.val());
     return;
   }
+  const regSnap = await db.ref('user_registry/' + targetId).get();
+  const prevReg = (regSnap.exists() && regSnap.val()) ? (regSnap.val() || {}) : null;
+  const before = {
+    inRegistry: !!prevReg,
+    number: prevReg && prevReg.number ? prevReg.number : null,
+    firstSeen: prevReg && prevReg.firstSeen ? prevReg.firstSeen : null,
+    botStarted: !!(prevReg && (prevReg.botStarted === true || prevReg.botStartedAt)),
+    botStartedAt: prevReg && prevReg.botStartedAt ? prevReg.botStartedAt : null,
+    nickname: prevReg && prevReg.nickname ? prevReg.nickname : null,
+    tgUsername: prevReg && prevReg.tgUsername ? prevReg.tgUsername : null
+  };
+  console.log('chimin forever before', targetId, before);
   try {
     await ensureUserRegistered(targetId);
   } catch (regErr) {
@@ -3107,7 +3128,7 @@ async function grantForeverForChiminOnce() {
     try {
       await syncAccessToRegistry(targetId, prev);
     } catch (e) {}
-    await metaRef.set({ at: now, to: targetId, skipped: true, reason: 'already-forever', notify: false });
+    await metaRef.set({ at: now, to: targetId, skipped: true, reason: 'already-forever', notify: false, before: before });
     console.log('chimin forever skipped, already forever', targetId);
     return;
   }
@@ -3129,7 +3150,7 @@ async function grantForeverForChiminOnce() {
   } catch (e) {
     console.error('chimin forever registry sync failed', targetId, e);
   }
-  await metaRef.set({ at: now, to: targetId, note: 'chimin-love-forever', notify: false });
+  await metaRef.set({ at: now, to: targetId, note: 'chimin-love-forever', notify: false, before: before });
   console.log('chimin forever granted', targetId);
 }
 

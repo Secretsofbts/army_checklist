@@ -126,9 +126,20 @@
               );
             }).join('');
         }
+        var regHtml = u.inRegistry
+          ? ('<p class="meta">в реестре: да' +
+            (u.number ? (', № ' + u.number) : '') +
+            (u.firstSeen ? (', с ' + formatWhen(u.firstSeen)) : '') +
+            '</p>' +
+            '<p class="meta ' + (u.botStarted ? 'ok' : 'bad') + '">' +
+            (u.botStarted ? 'бот активирован (Start / писала боту)' : 'бот не активирован — в бота не заходила') +
+            (u.botStartedAt ? (' · ' + formatWhen(u.botStartedAt)) : '') +
+            '</p>')
+          : '<p class="meta bad">в реестре нет — в приложении раньше не была</p>';
         return (
           '<div class="row">' +
             '<p class="id">' + u.userId + '</p>' +
+            regHtml +
             subHtml +
             payHtml +
             starsHtml +
