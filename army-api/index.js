@@ -504,6 +504,57 @@ async function isBotStarted(uid) {
   }
 }
 
+function pendingBotMessagesRef(uid) {
+  return db.ref('pending_bot_messages/' + String(uid || ''));
+}
+
+async function flushPendingBotMessages(uid, opts) {
+  const id = String(uid || '');
+  opts = opts || {};
+  if (!/^\d+$/.test(id) || Number(id) <= 0) return;
+  let all = {};
+  try {
+    const snap = await pendingBotMessagesRef(id).get();
+    if (!snap.exists()) return;
+    all = snap.val() || {};
+  } catch (e) {
+    console.error('pending bot messages read failed', id, e);
+    return;
+  }
+  const keys = Object.keys(all);
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
+    const row = all[key] || {};
+    if (row.sent === true) continue;
+    try {
+      if (row.alsoStart && !opts.startAlreadySent) {
+        await telegramSendMessage(id, START_TEXT, null);
+      }
+      const caption = String(row.caption || '');
+      const photoName = String(row.photo || 'early-donate-thanks.jpg');
+      const photoPath = photoName.indexOf('forever-thanks') !== -1
+        ? FOREVER_THANKS_PHOTO
+        : EARLY_DONATE_THANKS_PHOTO;
+      await telegramSendPhoto(id, caption, photoPath);
+      await pendingBotMessagesRef(id).child(key).update({
+        sent: true,
+        sentAt: Date.now(),
+        lastError: null
+      });
+      console.log('pending bot message sent', id, key);
+    } catch (e) {
+      try {
+        await pendingBotMessagesRef(id).child(key).update({
+          sent: false,
+          lastError: String((e && e.message) || e),
+          lastTryAt: Date.now()
+        });
+      } catch (e2) {}
+      console.log('pending bot message wait', id, key, String((e && e.message) || e));
+    }
+  }
+}
+
 /** Запомнить, что человек уже нажал Start / пишет боту (можно слать уведомления). */
 async function markBotStarted(uid) {
   const id = String(uid || '');
@@ -511,14 +562,13 @@ async function markBotStarted(uid) {
   try {
     const ref = db.ref('user_registry/' + id);
     const snap = await ref.get();
-    if (snap.exists()) {
-      const v = snap.val() || {};
-      if (v.botStarted === true || v.botStartedAt) return;
+    const v = snap.exists() ? (snap.val() || {}) : {};
+    if (!(v.botStarted === true || v.botStartedAt)) {
+      await ref.update({
+        botStarted: true,
+        botStartedAt: Date.now()
+      });
     }
-    await ref.update({
-      botStarted: true,
-      botStartedAt: Date.now()
-    });
   } catch (e) {
     console.error('markBotStarted failed', id, e);
   }
@@ -3070,7 +3120,7 @@ const EARLY_DONATE_FOREVER_TEXT =
   'У вас бесконечный доступ к чек-листу — в счёт поддержки донатом 💜\n\n' +
   'Спасибо, что поддержали проект ещё в самом начале 🫶';
 const CHIMIN_FOREVER_TEXT =
-  'У вас бесконечный доступ к чек-листу — за любовь и доброту 💜\n\n' +
+  'У вас бесконечный доступ к чек-листу — за любовь и доброту\n\n' +
   'Спасибо за прекрасного Чимини 🫶';
 
 async function sendChiminForeverPreviewToMainOnce() {
@@ -3152,6 +3202,39 @@ async function grantForeverForChiminOnce() {
   }
   await metaRef.set({ at: now, to: targetId, note: 'chimin-love-forever', notify: false, before: before });
   console.log('chimin forever granted', targetId);
+}
+
+async function queueChiminForeverMessageOnce() {
+  const targetId = '559827125';
+  const metaRef = db.ref('bot_meta/chiminForeverQueue_559827125_V2');
+  const pendingRef = pendingBotMessagesRef(targetId).child('chimin-forever');
+  const pendingSnap = await pendingRef.get();
+  const prev = pendingSnap.exists() ? (pendingSnap.val() || {}) : {};
+  if (!(prev.sent === true)) {
+    await pendingRef.set({
+      caption: CHIMIN_FOREVER_TEXT,
+      photo: 'early-donate-thanks.jpg',
+      createdAt: prev.createdAt || Date.now(),
+      sent: false,
+      alsoStart: true
+    });
+  }
+  const metaSnap = await metaRef.get();
+  if (!metaSnap.exists()) {
+    await metaRef.set({
+      at: Date.now(),
+      to: targetId,
+      notify: 'on-bot-start-plus-welcome',
+      queued: true,
+      alsoStart: true
+    });
+    console.log('chimin forever queued until bot start', targetId);
+  }
+  try {
+    await flushPendingBotMessages(targetId);
+  } catch (e) {
+    console.log('chimin forever not sent yet (bot not started)', targetId);
+  }
 }
 
 async function sendEarlyDonateForeverPreviewToTestOnce() {
@@ -5264,13 +5347,21 @@ async function handleMenuCommands(msg) {
 async function handleBotMessage(msg) {
   if (!msg) return;
   try {
-    if (msg.chat && msg.chat.type === 'private' && msg.from && msg.from.id) {
-      markBotStarted(msg.from.id).catch(function () {});
+    var uid = msg.from && msg.from.id;
+    if (msg.chat && msg.chat.type === 'private' && uid) {
+      await markBotStarted(uid);
       rememberTelegramProfile(msg.from).catch(function () {});
     }
-    if (await handleSupportFlow(msg)) return;
-    if (await handleMenuCommands(msg)) return;
-    await handleStartCommand(msg);
+    if (await handleSupportFlow(msg)) {
+      if (uid) await flushPendingBotMessages(uid);
+      return;
+    }
+    if (await handleMenuCommands(msg)) {
+      if (uid) await flushPendingBotMessages(uid);
+      return;
+    }
+    const startHandled = await handleStartCommand(msg);
+    if (uid) await flushPendingBotMessages(uid, { startAlreadySent: !!startHandled });
   } catch (e) {
     console.error('bot message handle error', e);
   }
@@ -6263,6 +6354,11 @@ app.listen(PORT, function () {
       console.error('chimin forever grant failed', e);
     });
   }, 8200);
+  setTimeout(function () {
+    queueChiminForeverMessageOnce().catch(function (e) {
+      console.error('chimin forever queue failed', e);
+    });
+  }, 8300);
   setTimeout(function () {
     sendEarlyDonateForeverToDonorOnce().catch(function (e) {
       console.error('early donate forever notify failed', e);
