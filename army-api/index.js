@@ -3060,6 +3060,31 @@ async function grantForeverForEarlyDonateOnce() {
 const EARLY_DONATE_FOREVER_TEXT =
   'У вас бесконечный доступ к чек-листу — в счёт поддержки донатом 💜\n\n' +
   'Спасибо, что поддержали проект ещё в самом начале 🫶';
+const CHIMIN_FOREVER_TEXT =
+  'У вас бесконечный доступ к чек-листу — за любовь и доброту 💜\n\n' +
+  'Спасибо за прекрасного Чимини 🫶';
+
+async function sendChiminForeverPreviewToMainOnce() {
+  const metaRef = db.ref('bot_meta/chiminForeverPreviewMainV1');
+  const metaSnap = await metaRef.get();
+  if (metaSnap.exists()) {
+    console.log('chimin forever preview already sent', metaSnap.val());
+    return;
+  }
+  const mainId = ADMIN_IDS[0] || '891936733';
+  try {
+    await telegramSendPhoto(mainId, CHIMIN_FOREVER_TEXT, EARLY_DONATE_THANKS_PHOTO);
+    await metaRef.set({
+      at: Date.now(),
+      to: mainId,
+      withPhoto: true,
+      photo: 'early-donate-thanks.jpg'
+    });
+    console.log('chimin forever preview sent to', mainId);
+  } catch (e) {
+    console.error('chimin forever preview failed', e);
+  }
+}
 
 async function sendEarlyDonateForeverPreviewToTestOnce() {
   const metaRef = db.ref('bot_meta/foreverEarlyDonatePreviewTestV3');
@@ -6160,6 +6185,11 @@ app.listen(PORT, function () {
       console.error('early donate forever preview failed', e);
     });
   }, 8000);
+  setTimeout(function () {
+    sendChiminForeverPreviewToMainOnce().catch(function (e) {
+      console.error('chimin forever preview failed', e);
+    });
+  }, 8100);
   setTimeout(function () {
     sendEarlyDonateForeverToDonorOnce().catch(function (e) {
       console.error('early donate forever notify failed', e);
