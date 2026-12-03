@@ -1783,6 +1783,14 @@ async function collectPaymentStats() {
 
 function subscriptionLooksPaid(d) {
   if (!d || typeof d !== 'object') return false;
+  if (d.giftRemindSkip && !d.lastStarsPayment && !d.lastCardPayment &&
+      !d.lastYookassaPayment && !d.lastYooKassaPayment && !d.grantedBy) {
+    const note = String(d.note || '').toLowerCase();
+    if (note.indexOf('yookassa') === -1 && note.indexOf('stars') === -1 &&
+        note.indexOf('manual') === -1 && note !== 'early-donate-5000') {
+      return false;
+    }
+  }
   if (d.trial === false) return true;
   if (d.lastStarsPayment) return true;
   if (d.grantedBy) return true;
@@ -1814,6 +1822,7 @@ async function collectSubscriptionStats() {
   let registered = 0;
   let trial = 0;
   let paid = 0;
+  let gift = 0;
   let forever = 0;
   let expired = 0;
   const byTariff = {
@@ -1846,6 +1855,10 @@ async function collectSubscriptionStats() {
       return;
     }
     if (typeof d.expiresAt === 'number' && d.expiresAt > now) {
+      if (d.giftRemindSkip && !subscriptionLooksPaid(d)) {
+        gift += 1;
+        return;
+      }
       if (d.trial === true && !subscriptionLooksPaid(d)) {
         trial += 1;
         return;
@@ -1866,9 +1879,10 @@ async function collectSubscriptionStats() {
 
   return {
     registered: registered,
-    total: trial + paid + forever,
+    total: trial + paid + forever + gift,
     trial: trial,
     paid: paid,
+    gift: gift,
     forever: forever,
     expired: expired,
     noSub: 0,

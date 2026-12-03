@@ -78,13 +78,14 @@
               <tr><th>С доступом сейчас</th><td id="sub-total">…</td></tr>
               <tr><th>Пробный</th><td id="sub-trial">…</td></tr>
               <tr><th>Оплатили</th><td id="sub-paid">…</td></tr>
+              <tr><th>Подарок</th><td id="sub-gift">…</td></tr>
               <tr><th>Бессрочно</th><td id="sub-forever">…</td></tr>
               <tr><th>Истекли</th><td id="sub-expired">…</td></tr>
               <tr><th>В реестре</th><td id="sub-registered">…</td></tr>
             </tbody>
           </table>
         </div>
-        <p class="hint">С доступом = пробный + оплатили + бессрочно. В реестре ≈ доступ + истекли. Кто был в реестре без записи подписки, записан как истекший пробный.</p>
+        <p class="hint">С доступом = пробный + оплатили + подарок + бессрочно. Подарок — дни на праздник, без оплаты. В реестре ≈ доступ + истекли.</p>
       </div>
 
       <div class="block">
@@ -391,6 +392,7 @@
             setText('sub-total', n(subData.total));
             setText('sub-trial', n(subData.trial));
             setText('sub-paid', n(subData.paid));
+            setText('sub-gift', n(subData.gift));
             setText('sub-forever', n(subData.forever));
             setText('sub-expired', n(subData.expired));
             setText('sub-registered', subData.registered != null ? n(subData.registered) : '—');
