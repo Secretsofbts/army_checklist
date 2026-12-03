@@ -981,6 +981,48 @@ async function touchLastVisit(uid, data) {
   return data;
 }
 
+function giftLogId(kind, uid, extra) {
+  const raw = [String(kind || 'gift'), String(uid || ''), String(extra || '')]
+    .filter(Boolean)
+    .join('_');
+  return raw.replace(/[.#$\[\]\/]/g, '_').slice(0, 180);
+}
+
+async function recordGift(row) {
+  row = row || {};
+  const uid = String(row.userId || '');
+  if (!uid) return null;
+  const id = String(row.id || giftLogId(row.kind, uid, row.at || Date.now()));
+  const payload = {
+    userId: uid,
+    kind: String(row.kind || 'gift'),
+    title: String(row.title || 'Подарок'),
+    days: row.forever ? 0 : (Number(row.days) || 0),
+    forever: !!row.forever,
+    stacked: !!row.stacked,
+    at: Number(row.at) || Date.now(),
+    note: String(row.note || ''),
+    grantedBy: String(row.grantedBy || 'system')
+  };
+  try {
+    await db.ref('gifts/' + id).set(payload);
+    return id;
+  } catch (e) {
+    console.error('recordGift failed', id, e);
+    return null;
+  }
+}
+
+function giftTitleForKind(kind, days, forever) {
+  if (kind === 'jin-birthday') return 'День рождения Джина: +5 дней';
+  if (kind === 'comeback') return 'Вернулась в чек-лист: +5 дней';
+  if (kind === 'forever-early') return 'Бессрок за ранний донат';
+  if (kind === 'forever-chimin') return 'Бессрок за Чимини';
+  if (forever || kind === 'forever') return 'Бессрочный доступ';
+  if (kind === 'manual') return 'Вручную: +' + (Number(days) || 0) + ' дн.';
+  return 'Подарок' + (days ? (': +' + days + ' дн.') : '');
+}
+
 /**
  * Вернуть 5 дней «comeback», если доступа нет и человек не заходил COMEBACK_IDLE_DAYS.
  * Только один раз за всё время (comebackUsed) — повторно после ещё 60 дней уже не даём.
@@ -1023,6 +1065,16 @@ async function maybeApplyComebackGrant(uid, data) {
     promoUsedAt: data.promoUsedAt || null
   };
   await subscriptionRef(uid).set(entry);
+  await recordGift({
+    id: giftLogId('comeback-5', uid),
+    userId: uid,
+    kind: 'comeback',
+    title: giftTitleForKind('comeback', COMEBACK_DAYS, false),
+    days: COMEBACK_DAYS,
+    at: now,
+    note: 'comeback-5',
+    grantedBy: 'system'
+  });
   try {
     await telegramSendMessage(uid, COMEBACK_TEXT, undefined);
   } catch (e) {
@@ -2280,6 +2332,48 @@ app.get('/admin/payers', async function (req, res) {
   }
 });
 
+app.get('/admin/gifts', async function (req, res) {
+  const user = authUser(req);
+  if (!user || !user.isAdmin) return res.status(403).json({ error: 'forbidden' });
+  try {
+    const snap = await db.ref('gifts').get();
+    const all = snap.exists() ? (snap.val() || {}) : {};
+    const regSnap = await db.ref('user_registry').get();
+    const registry = regSnap.exists() ? (regSnap.val() || {}) : {};
+    const byKind = {};
+    const gifts = Object.keys(all).map(function (id) {
+      const row = all[id] || {};
+      const uid = String(row.userId || '');
+      if (!uid || isForceTestUser(uid)) return null;
+      const kind = String(row.kind || 'gift');
+      byKind[kind] = (byKind[kind] || 0) + 1;
+      const reg = registry[uid] || {};
+      return {
+        id: id,
+        userId: uid,
+        kind: kind,
+        title: row.title || giftTitleForKind(kind, row.days, row.forever),
+        days: Number(row.days) || 0,
+        forever: !!row.forever,
+        stacked: !!row.stacked,
+        at: Number(row.at) || 0,
+        note: row.note || '',
+        grantedBy: row.grantedBy || '',
+        nickname: reg.nickname ? String(reg.nickname) : '',
+        tgUsername: reg.tgUsername ? String(reg.tgUsername) : '',
+        tgFirstName: reg.tgFirstName ? String(reg.tgFirstName) : '',
+        tgLastName: reg.tgLastName ? String(reg.tgLastName) : ''
+      };
+    }).filter(Boolean).sort(function (a, b) {
+      return (b.at || 0) - (a.at || 0);
+    });
+    return res.json({ ok: true, total: gifts.length, byKind: byKind, gifts: gifts });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ error: 'gifts' });
+  }
+});
+
 // Отметить «чек выдан» — только админ
 app.post('/admin/yookassa-receipt-done', async function (req, res) {
   const user = authUser(req);
@@ -3128,6 +3222,17 @@ async function grantForeverForEarlyDonateOnce() {
     promoUsed: true,
     promoUsedAt: prev.promoUsedAt || now
   });
+  await recordGift({
+    id: giftLogId('forever-early', targetId),
+    userId: targetId,
+    kind: 'forever-early',
+    title: giftTitleForKind('forever-early', 0, true),
+    days: 0,
+    forever: true,
+    at: now,
+    note: 'early-donate-5000',
+    grantedBy: 'system'
+  });
   await metaRef.set({ at: now, to: targetId, note: 'early-donate-5000', notify: false });
   console.log('early donate forever granted', targetId);
 }
@@ -3270,6 +3375,17 @@ async function grantJinBirthdayDaysOnce() {
         patch.note = 'jin-birthday-5-gift';
       }
       await ref.update(patch);
+      await recordGift({
+        id: giftLogId('jin-birthday-5', uid),
+        userId: uid,
+        kind: 'jin-birthday',
+        title: giftTitleForKind('jin-birthday', JIN_BIRTHDAY_DAYS, false),
+        days: JIN_BIRTHDAY_DAYS,
+        stacked: stacked,
+        at: now,
+        note: patch.note || '',
+        grantedBy: 'system'
+      });
       try {
         await syncAccessToRegistry(uid, {
           forever: false,
@@ -3442,6 +3558,17 @@ async function grantForeverForChiminOnce() {
     promoUsedAt: prev.promoUsedAt || now
   };
   await ref.set(entry);
+  await recordGift({
+    id: giftLogId('forever-chimin', targetId),
+    userId: targetId,
+    kind: 'forever-chimin',
+    title: giftTitleForKind('forever-chimin', 0, true),
+    days: 0,
+    forever: true,
+    at: now,
+    note: 'chimin-love-forever',
+    grantedBy: 'system'
+  });
   try {
     await syncAccessToRegistry(targetId, entry);
   } catch (e) {
@@ -3449,6 +3576,96 @@ async function grantForeverForChiminOnce() {
   }
   await metaRef.set({ at: now, to: targetId, note: 'chimin-love-forever', notify: false, before: before });
   console.log('chimin forever granted', targetId);
+}
+
+async function backfillGiftLogOnce() {
+  const metaRef = db.ref('bot_meta/giftsBackfillV1');
+  const metaSnap = await metaRef.get();
+  if (metaSnap.exists() && metaSnap.val() && metaSnap.val().status === 'done') {
+    console.log('gifts backfill already done', metaSnap.val());
+    return;
+  }
+  try {
+    const grantSnap = await db.ref('bot_meta/jinBirthdayGrant5V1').get();
+    const grant = grantSnap.exists() ? (grantSnap.val() || {}) : {};
+    if (grant.status === 'running') {
+      console.log('gifts backfill wait: jin grant still running');
+      return;
+    }
+  } catch (e) {}
+  await metaRef.set({ at: Date.now(), status: 'running' });
+  const subSnap = await db.ref('subscriptions').get();
+  const all = subSnap.exists() ? (subSnap.val() || {}) : {};
+  let written = 0;
+  const uids = Object.keys(all);
+  for (let i = 0; i < uids.length; i++) {
+    const uid = uids[i];
+    const d = all[uid] || {};
+    const note = String(d.note || '');
+    try {
+      if (d.jinBirthdayGrant5At) {
+        await recordGift({
+          id: giftLogId('jin-birthday-5', uid),
+          userId: uid,
+          kind: 'jin-birthday',
+          title: giftTitleForKind('jin-birthday', JIN_BIRTHDAY_DAYS, false),
+          days: JIN_BIRTHDAY_DAYS,
+          stacked: note.indexOf('jin-birthday-5-stack') !== -1,
+          at: d.jinBirthdayGrant5At,
+          note: note,
+          grantedBy: 'system'
+        });
+        written += 1;
+      }
+      if (d.comebackGrantedAt) {
+        await recordGift({
+          id: giftLogId('comeback-5', uid),
+          userId: uid,
+          kind: 'comeback',
+          title: giftTitleForKind('comeback', COMEBACK_DAYS, false),
+          days: COMEBACK_DAYS,
+          at: d.comebackGrantedAt,
+          note: note.indexOf('comeback') !== -1 ? note : 'comeback-5',
+          grantedBy: 'system'
+        });
+        written += 1;
+      }
+      if (note.indexOf('early-donate-5000') !== -1 || (FOREVER_IDS.indexOf(uid) !== -1 && uid === '1135886871')) {
+        await recordGift({
+          id: giftLogId('forever-early', uid),
+          userId: uid,
+          kind: 'forever-early',
+          title: giftTitleForKind('forever-early', 0, true),
+          days: 0,
+          forever: true,
+          at: d.updatedAt || d.createdAt || Date.now(),
+          note: 'early-donate-5000',
+          grantedBy: 'system'
+        });
+        written += 1;
+      }
+      if (note.indexOf('chimin-love-forever') !== -1 || uid === '559827125') {
+        if (d.forever === true || FOREVER_IDS.indexOf(uid) !== -1) {
+          await recordGift({
+            id: giftLogId('forever-chimin', uid),
+            userId: uid,
+            kind: 'forever-chimin',
+            title: giftTitleForKind('forever-chimin', 0, true),
+            days: 0,
+            forever: true,
+            at: d.updatedAt || d.createdAt || Date.now(),
+            note: 'chimin-love-forever',
+            grantedBy: 'system'
+          });
+          written += 1;
+        }
+      }
+    } catch (e) {
+      console.error('gifts backfill row failed', uid, e);
+    }
+  }
+  await metaRef.set({ at: Date.now(), status: 'done', people: uids.length, written: written });
+  console.log('gifts backfill done', { people: uids.length, written: written });
 }
 
 async function queueChiminForeverMessageOnce() {
@@ -4261,6 +4478,17 @@ app.post('/admin/grant', async function (req, res) {
       };
     }
     await ref.set(entry);
+    await recordGift({
+      id: giftLogId(forever ? 'manual-forever' : 'manual', targetId, now),
+      userId: targetId,
+      kind: 'manual',
+      title: giftTitleForKind('manual', forever ? 0 : (days || 30), forever),
+      days: forever ? 0 : (days || 30),
+      forever: forever,
+      at: now,
+      note: forever ? 'manual-forever' : ('manual-' + (days || 30)),
+      grantedBy: String(user.id)
+    });
     const thanksDays = forever ? 0 : (days || 30);
     await logPaymentEvent({
       at: now,
@@ -6621,6 +6849,16 @@ app.listen(PORT, function () {
       console.error('jin birthday broadcast failed', e);
     });
   }, 16000);
+  setTimeout(function () {
+    backfillGiftLogOnce().catch(function (e) {
+      console.error('gifts backfill failed', e);
+    });
+  }, 22000);
+  setTimeout(function () {
+    backfillGiftLogOnce().catch(function (e) {
+      console.error('gifts backfill retry failed', e);
+    });
+  }, 90000);
   setTimeout(function () {
     grantForeverForChiminOnce().catch(function (e) {
       console.error('chimin forever grant failed', e);

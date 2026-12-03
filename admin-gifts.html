@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="sync.js?v=186"></script>
+  <title>Подарки</title>
+  <style>
+    body { background: #f2f0f7; font-family: Arial, sans-serif; display: flex; justify-content: center; padding: 20px; margin: 0; }
+    * { box-sizing: border-box; }
+    .app { background: white; border-radius: 16px; padding: 20px; width: 340px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+    .back { color: #888; text-decoration: none; font-size: 14px; display: inline-block; margin-bottom: 12px; }
+    h1 { font-size: 18px; margin: 0 0 8px; color: #2b2440; line-height: 1.35; }
+    .lead { font-size: 13px; color: #666; line-height: 1.45; margin: 0 0 12px; }
+    .status { font-size: 13px; color: #8a7aa8; margin: 0 0 12px; }
+    .table-wrap {
+      border: 1px solid #eee8f6; border-radius: 12px; overflow: hidden;
+      background: #faf8fd; margin: 0 0 14px;
+    }
+    table.stats { width: 100%; border-collapse: collapse; font-size: 13px; }
+    table.stats th, table.stats td {
+      padding: 8px 10px; border-bottom: 1px solid #eee8f6; vertical-align: top;
+    }
+    table.stats tr:last-child th, table.stats tr:last-child td { border-bottom: none; }
+    table.stats thead th {
+      background: #f0ebf8; color: #5b4a7a; font-size: 11px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.03em; text-align: left;
+    }
+    table.stats td { color: #2b2440; }
+    table.stats td.num { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+    table.stats td.left { color: #5b4a7a; font-weight: 600; }
+    .filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+    .filters button {
+      border: 1px solid #e4dcf3; background: #f7f4fc; color: #5b4a7a;
+      border-radius: 10px; padding: 6px 8px; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .filters button.on { background: #9b7fd4; color: #fff; border-color: #9b7fd4; }
+    .search {
+      width: 100%; border: 1px solid #e4dcf3; border-radius: 10px; padding: 10px;
+      font-size: 13px; color: #2b2440; margin: 0 0 12px;
+    }
+    .row {
+      border: 1px solid #eee8f6; border-radius: 12px; padding: 12px; margin: 0 0 10px;
+      background: #faf8fd;
+    }
+    .name { font-size: 15px; font-weight: 700; color: #2b2440; margin: 0 0 4px; word-break: break-word; }
+    .meta { font-size: 12px; color: #5b4a7a; line-height: 1.45; margin: 0 0 3px; word-break: break-all; }
+    .gift { font-size: 13px; font-weight: 700; color: #2b2440; margin: 0 0 4px; }
+    .denied { color: #b00020; font-size: 14px; line-height: 1.45; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <a class="back" href="admin-stats.html?v=9">← К админ-статистике</a>
+    <a class="back" href="statistics.html" style="margin-left:8px;">Кабинет</a>
+    <h1>Подарки</h1>
+    <p class="lead">Кто получил дни или бессрок без оплаты, и когда.</p>
+    <p class="status" id="page-status">Загрузка…</p>
+    <div id="admin-content" style="display:none;">
+      <div class="table-wrap">
+        <table class="stats">
+          <thead>
+            <tr><th>Что дали</th><th>Людей</th></tr>
+          </thead>
+          <tbody id="kind-body"></tbody>
+        </table>
+      </div>
+      <div class="filters" id="filters"></div>
+      <input class="search" id="search" type="search" placeholder="Поиск по id или нику" autocomplete="off">
+      <div id="list"></div>
+    </div>
+    <div id="denied" class="denied" style="display:none;">Эта страница только для администратора.</div>
+  </div>
+
+  <script>
+    if (window.Telegram && window.Telegram.WebApp) {
+      Telegram.WebApp.ready();
+      Telegram.WebApp.expand();
+    }
+
+    var allGifts = [];
+    var kindFilter = '';
+
+    function apiBase() {
+      return String(window.ARMY_API_URL || '').replace(/\/$/, '');
+    }
+
+    function initHeaders() {
+      var h = {};
+      try {
+        var initData = (window.Telegram && Telegram.WebApp && Telegram.WebApp.initData) || '';
+        if (initData) h['X-Telegram-Init-Data'] = initData;
+      } catch (e) {}
+      return h;
+    }
+
+    function formatWhen(ms) {
+      if (!ms) return '—';
+      try { return new Date(ms).toLocaleString('ru-RU'); } catch (e) { return '—'; }
+    }
+
+    function escapeHtml(s) {
+      return String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function kindLabel(kind) {
+      var map = {
+        'jin-birthday': 'День рождения Джина',
+        'comeback': 'Вернулась в чек-лист',
+        'forever-early': 'Бессрок за донат',
+        'forever-chimin': 'Бессрок Чимини',
+        'manual': 'Вручную'
+      };
+      return map[kind] || kind;
+    }
+
+    function displayName(u) {
+      if (u.nickname) return u.nickname;
+      var tgName = [u.tgFirstName, u.tgLastName].filter(Boolean).join(' ');
+      if (tgName) return tgName;
+      if (u.tgUsername) return '@' + u.tgUsername;
+      return u.userId;
+    }
+
+    function paintKinds(byKind, total) {
+      var body = document.getElementById('kind-body');
+      if (!body) return;
+      byKind = byKind || {};
+      var keys = Object.keys(byKind).sort(function (a, b) {
+        return (byKind[b] || 0) - (byKind[a] || 0);
+      });
+      var html = keys.map(function (k) {
+        return '<tr><td class="left">' + escapeHtml(kindLabel(k)) + '</td><td class="num">' + byKind[k] + '</td></tr>';
+      }).join('');
+      html += '<tr><td class="left">Всего записей</td><td class="num">' + (total || 0) + '</td></tr>';
+      body.innerHTML = html || '<tr><td class="left" colspan="2">Пока пусто</td></tr>';
+
+      var filters = document.getElementById('filters');
+      if (!filters) return;
+      var chips = [{ id: '', label: 'Все' }].concat(keys.map(function (k) {
+        return { id: k, label: kindLabel(k) };
+      }));
+      filters.innerHTML = chips.map(function (c) {
+        var on = (c.id === kindFilter) ? ' on' : '';
+        return '<button type="button" class="kind-chip' + on + '" data-kind="' + escapeHtml(c.id) + '">' +
+          escapeHtml(c.label) + '</button>';
+      }).join('');
+      filters.querySelectorAll('.kind-chip').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          kindFilter = btn.getAttribute('data-kind') || '';
+          paintList();
+          paintKinds(byKind, total);
+        });
+      });
+    }
+
+    function filtered() {
+      var q = String((document.getElementById('search') && document.getElementById('search').value) || '')
+        .trim().toLowerCase();
+      return allGifts.filter(function (u) {
+        if (kindFilter && u.kind !== kindFilter) return false;
+        if (!q) return true;
+        var blob = [u.userId, u.nickname, u.tgUsername, u.tgFirstName, u.tgLastName, u.title]
+          .join(' ').toLowerCase();
+        return blob.indexOf(q) !== -1;
+      });
+    }
+
+    function paintList() {
+      var list = document.getElementById('list');
+      var statusEl = document.getElementById('page-status');
+      if (!list) return;
+      var rows = filtered();
+      if (statusEl) statusEl.textContent = 'Показано: ' + rows.length;
+      if (!rows.length) {
+        list.innerHTML = '<p class="meta">Нет записей</p>';
+        return;
+      }
+      list.innerHTML = rows.map(function (u) {
+        var extra = [];
+        if (u.forever) extra.push('бессрок');
+        else if (u.days) extra.push('+' + u.days + ' дн.');
+        if (u.stacked) extra.push('поверх текущего срока');
+        return (
+          '<div class="row">' +
+            '<p class="gift">' + escapeHtml(u.title || kindLabel(u.kind)) + '</p>' +
+            '<p class="name">' + escapeHtml(displayName(u)) + '</p>' +
+            '<p class="meta">id: ' + escapeHtml(u.userId) + '</p>' +
+            '<p class="meta">' + escapeHtml(formatWhen(u.at)) +
+              (extra.length ? ' · ' + extra.join(' · ') : '') + '</p>' +
+          '</div>'
+        );
+      }).join('');
+    }
+
+    function loadGifts() {
+      var api = apiBase();
+      var statusEl = document.getElementById('page-status');
+      if (!api) {
+        if (statusEl) statusEl.textContent = 'Нет API';
+        return;
+      }
+      fetch(api + '/subscription', { method: 'GET', headers: initHeaders() })
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (sub) {
+          if (!sub || sub.status !== 'admin') {
+            document.getElementById('denied').style.display = 'block';
+            if (statusEl) statusEl.textContent = '';
+            return null;
+          }
+          document.getElementById('admin-content').style.display = 'block';
+          return fetch(api + '/admin/gifts', { method: 'GET', headers: initHeaders() });
+        })
+        .then(function (res) {
+          if (!res) return null;
+          return res.ok ? res.json() : null;
+        })
+        .then(function (data) {
+          if (!data) return;
+          allGifts = data.gifts || [];
+          paintKinds(data.byKind || {}, data.total || allGifts.length);
+          paintList();
+        })
+        .catch(function () {
+          if (statusEl) statusEl.textContent = 'Не удалось загрузить';
+        });
+    }
+
+    var searchEl = document.getElementById('search');
+    if (searchEl) {
+      searchEl.addEventListener('input', function () { paintList(); });
+    }
+
+    loadGifts();
+  </script>
+</body>
+</html>
