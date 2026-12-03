@@ -7,7 +7,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script src="sync.js?v=186"></script>
+  <script src="sync.js?v=187"></script>
   <title>RUN JIN</title>
   <style>
     body {
@@ -82,6 +82,7 @@
 
         <script>
     const navItems = [
+        { text: "Тизеры", link: "run-jin-teasers.html", statKey: "run-jin-teasers" },
         { text: "1-25 эпизод", link: "run-jin-1-25.html", statKey: "run-jin-1-25" },
         { text: "26-36 эпизод", link: "run-jin-26-36.html", statKey: "run-jin-26-36" }
       ];
@@ -123,6 +124,7 @@
       applyBadge(elId, data);
     }
       function renderAllBadges() {
+        renderBadge('badge-run-jin-teasers', 'run-jin-teasers');
         renderBadge('badge-run-jin-1-25', 'run-jin-1-25');
         renderBadge('badge-run-jin-26-36', 'run-jin-26-36');
       }

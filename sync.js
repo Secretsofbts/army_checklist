@@ -2354,6 +2354,7 @@ const YEAR_OWN_TOTALS = {
   'run-bts-156-165': 10,
   'run-jin-1-25': 25,
   'run-jin-26-36': 11,
+  'run-jin-teasers': 5,
   'run-bts-2-0-1-25': 7,
   'bon-voyage-s1': 9,
   'bon-voyage-s2': 8,
@@ -2551,7 +2552,7 @@ const YEAR_OWN_TOTALS = {
  const SECTION_GROUPS = {
   'Различные шоу': [
     'run-bts-1-25','run-bts-26-50','run-bts-51-80','run-bts-81-111','run-bts-112-135','run-bts-136-155','run-bts-156-165',
-    'run-jin-1-25','run-jin-26-36','run-bts-2-0-1-25',
+    'run-jin-1-25','run-jin-26-36','run-jin-teasers','run-bts-2-0-1-25',
     'bon-voyage-s1','bon-voyage-s2','bon-voyage-s3','bon-voyage-s4',
     'in-the-soop-s1','in-the-soop-s2','in-the-soop-friendcation',
     'are-you-sure-s1','are-you-sure-s2',
