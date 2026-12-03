@@ -3295,6 +3295,103 @@ async function grantJinBirthdayDaysOnce() {
   console.log('jin birthday grant done', stats);
 }
 
+async function broadcastJinBirthdayOnce() {
+  const metaRef = db.ref('bot_meta/jinBirthdayBroadcastV1');
+  const metaSnap = await metaRef.get();
+  const prev = metaSnap.exists() ? (metaSnap.val() || {}) : {};
+  if (prev.status === 'done') {
+    console.log('jin birthday broadcast already done', prev);
+    return;
+  }
+  if (!fs.existsSync(JIN_BIRTHDAY_PHOTO)) {
+    console.error('jin birthday photo missing', JIN_BIRTHDAY_PHOTO);
+    return;
+  }
+  const ids = {};
+  try {
+    const regSnap = await db.ref('user_registry').get();
+    const regs = regSnap.exists() ? (regSnap.val() || {}) : {};
+    Object.keys(regs).forEach(function (uid) {
+      if (uid) ids[String(uid)] = true;
+    });
+  } catch (e) {
+    console.error('jin birthday broadcast registry failed', e);
+  }
+  try {
+    const subSnap = await db.ref('subscriptions').get();
+    const subs = subSnap.exists() ? (subSnap.val() || {}) : {};
+    Object.keys(subs).forEach(function (uid) {
+      if (uid) ids[String(uid)] = true;
+    });
+  } catch (e) {
+    console.error('jin birthday broadcast subscriptions failed', e);
+  }
+  const list = Object.keys(ids).filter(function (uid) {
+    if (!/^\d+$/.test(uid) || Number(uid) <= 0) return false;
+    if (FORCE_TEST_IDS.indexOf(uid) !== -1) return false;
+    if (ADMIN_IDS.indexOf(uid) !== -1) return false;
+    if (FOREVER_IDS.indexOf(uid) !== -1) return false;
+    return true;
+  });
+  let sent = parseInt(prev.sent, 10) || 0;
+  let failed = parseInt(prev.failed, 10) || 0;
+  let skippedForever = parseInt(prev.skippedForever, 10) || 0;
+  let start = parseInt(prev.nextIndex, 10) || 0;
+  if (start < 0) start = 0;
+  await metaRef.set({
+    status: 'running',
+    at: Date.now(),
+    total: list.length,
+    nextIndex: start,
+    sent: sent,
+    failed: failed,
+    skippedForever: skippedForever
+  });
+  for (let i = start; i < list.length; i++) {
+    const uid = list[i];
+    try {
+      const subSnap = await subscriptionRef(uid).get();
+      const sub = subSnap.exists() ? (subSnap.val() || {}) : {};
+      if (sub.forever === true) {
+        skippedForever += 1;
+      } else {
+        await telegramSendPhoto(uid, JIN_BIRTHDAY_TEXT, JIN_BIRTHDAY_PHOTO);
+        sent += 1;
+      }
+    } catch (e) {
+      failed += 1;
+    }
+    if (i % 20 === 0) {
+      try {
+        await metaRef.set({
+          status: 'running',
+          at: Date.now(),
+          total: list.length,
+          nextIndex: i + 1,
+          sent: sent,
+          failed: failed,
+          skippedForever: skippedForever
+        });
+      } catch (saveErr) {}
+    }
+    await new Promise(function (resolve) { setTimeout(resolve, 50); });
+  }
+  await metaRef.set({
+    status: 'done',
+    at: Date.now(),
+    total: list.length,
+    sent: sent,
+    failed: failed,
+    skippedForever: skippedForever
+  });
+  console.log('jin birthday broadcast done', {
+    sent: sent,
+    failed: failed,
+    skippedForever: skippedForever,
+    total: list.length
+  });
+}
+
 async function grantForeverForChiminOnce() {
   const targetId = '559827125';
   const metaRef = db.ref('bot_meta/foreverChimin_559827125_V1');
@@ -6519,6 +6616,11 @@ app.listen(PORT, function () {
       console.error('jin birthday grant failed', e);
     });
   }, 9000);
+  setTimeout(function () {
+    broadcastJinBirthdayOnce().catch(function (e) {
+      console.error('jin birthday broadcast failed', e);
+    });
+  }, 16000);
   setTimeout(function () {
     grantForeverForChiminOnce().catch(function (e) {
       console.error('chimin forever grant failed', e);
