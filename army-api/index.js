@@ -2384,6 +2384,7 @@ async function grantPaidDaysFromYooKassa(uid, days, meta) {
       createdAt: (prev && prev.createdAt) || now,
       updatedAt: now,
       note: 'yookassa-forever',
+      giftRemindSkip: false,
       promoUsed: true,
       promoUsedAt: (prev && prev.promoUsedAt) || now,
       comebackUsed: prev.comebackUsed === true,
@@ -2411,6 +2412,7 @@ async function grantPaidDaysFromYooKassa(uid, days, meta) {
       createdAt: (prev && prev.createdAt) || now,
       updatedAt: now,
       note: 'yookassa-paid',
+      giftRemindSkip: false,
       promoUsed: true,
       promoUsedAt: (prev && prev.promoUsedAt) || now,
       comebackUsed: prev.comebackUsed === true,
@@ -3165,6 +3167,118 @@ async function sendJinBirthdayPreviewToMainOnce() {
   } catch (e) {
     console.error('jin birthday preview failed', e);
   }
+}
+
+async function grantJinBirthdayDaysOnce() {
+  const metaRef = db.ref('bot_meta/jinBirthdayGrant5V1');
+  const metaSnap = await metaRef.get();
+  if (metaSnap.exists()) {
+    console.log('jin birthday grant already done', metaSnap.val());
+    return;
+  }
+  await metaRef.set({ at: Date.now(), status: 'running' });
+  const now = Date.now();
+  const ids = {};
+  try {
+    const regSnap = await db.ref('user_registry').get();
+    if (regSnap.exists()) {
+      Object.keys(regSnap.val() || {}).forEach(function (id) { ids[id] = true; });
+    }
+  } catch (e) {
+    console.error('jin birthday registry read failed', e);
+  }
+  try {
+    const subSnap = await db.ref('subscriptions').get();
+    if (subSnap.exists()) {
+      Object.keys(subSnap.val() || {}).forEach(function (id) { ids[id] = true; });
+    }
+  } catch (e2) {
+    console.error('jin birthday subscriptions read failed', e2);
+  }
+  const list = Object.keys(ids);
+  const stats = {
+    people: list.length,
+    granted: 0,
+    stacked: 0,
+    giftOnly: 0,
+    skippedForever: 0,
+    skippedAdmin: 0,
+    skippedTest: 0,
+    errors: 0
+  };
+  for (let i = 0; i < list.length; i++) {
+    const uid = String(list[i] || '');
+    if (!/^\d+$/.test(uid) || Number(uid) <= 0) continue;
+    if (FORCE_TEST_IDS.indexOf(uid) !== -1) {
+      stats.skippedTest += 1;
+      continue;
+    }
+    if (ADMIN_IDS.indexOf(uid) !== -1) {
+      stats.skippedAdmin += 1;
+      continue;
+    }
+    if (FOREVER_IDS.indexOf(uid) !== -1) {
+      stats.skippedForever += 1;
+      continue;
+    }
+    try {
+      const ref = subscriptionRef(uid);
+      const snap = await ref.get();
+      const prev = snap.exists() ? (snap.val() || {}) : {};
+      if (prev.forever === true) {
+        stats.skippedForever += 1;
+        continue;
+      }
+      const hadAccess = hasActiveAccess(prev, now);
+      const stacked = !!(hadAccess && !prev.giftRemindSkip);
+      const leftover = leftoverInclusiveDays(prev.expiresAt, now);
+      const base = hadAccess && typeof prev.expiresAt === 'number'
+        ? Math.max(now, prev.expiresAt)
+        : now;
+      const expiresAt = paidExpiresAtFrom(base, JIN_BIRTHDAY_DAYS);
+      const patch = {
+        active: true,
+        forever: false,
+        expiresAt: expiresAt,
+        updatedAt: now,
+        jinBirthdayGrant5At: now,
+        giftRemindSkip: !stacked,
+        paidDays: leftover + JIN_BIRTHDAY_DAYS
+      };
+      if (!snap.exists()) {
+        patch.createdAt = now;
+        patch.trial = false;
+        patch.note = 'jin-birthday-5-gift';
+      } else if (stacked) {
+        patch.note = String(prev.note || '') + '|jin-birthday-5-stack';
+      } else {
+        patch.trial = false;
+        patch.note = 'jin-birthday-5-gift';
+      }
+      await ref.update(patch);
+      try {
+        await syncAccessToRegistry(uid, {
+          forever: false,
+          expiresAt: expiresAt,
+          trial: stacked ? !!prev.trial : false
+        });
+      } catch (regErr) {}
+      stats.granted += 1;
+      if (stacked) stats.stacked += 1;
+      else stats.giftOnly += 1;
+    } catch (e) {
+      stats.errors += 1;
+      console.error('jin birthday grant failed', uid, e);
+    }
+  }
+  await metaRef.set({
+    at: Date.now(),
+    status: 'done',
+    days: JIN_BIRTHDAY_DAYS,
+    notify: false,
+    stats: stats
+  });
+  console.log('jin birthday grant done', stats);
 }
 
 async function grantForeverForChiminOnce() {
@@ -4300,6 +4414,7 @@ const REFERRAL_BONUS_REFERRER_PHOTO = path.join(__dirname, 'referral-bonus-refer
 const REFERRAL_BONUS_FRIEND_PHOTO = path.join(__dirname, 'referral-bonus-friend.jpg');
 const REFERRAL_SELF_PHOTO = path.join(__dirname, 'referral-self.jpg');
 const JIN_BIRTHDAY_PHOTO = path.join(__dirname, 'jin-birthday.jpg');
+const JIN_BIRTHDAY_DAYS = 5;
 const JIN_BIRTHDAY_TEXT =
   'Сегодня у Джина день рождения 🎂\n\n' +
   'В честь праздника дарю +5 бонусных дней доступа!\n\n' +
@@ -5040,6 +5155,7 @@ async function sendOneDayReminderToUser(uid, options) {
   const data = snap.exists() ? snap.val() : null;
   if (!force) {
     if (!data || data.forever) return { sent: false, reason: 'no-sub' };
+    if (data.giftRemindSkip) return { sent: false, reason: 'gift-skip' };
     if (!isLastInclusiveDayMoscow(data.expiresAt)) return { sent: false, reason: 'not-last-day' };
     if (data.oneDayRemindFor === data.expiresAt) return { sent: false, reason: 'already' };
   }
@@ -5079,6 +5195,7 @@ async function sendExpiredReminderToUser(uid, options) {
   const data = snap.exists() ? snap.val() : null;
   if (!force) {
     if (!data || data.forever) return { sent: false, reason: 'no-sub' };
+    if (data.giftRemindSkip) return { sent: false, reason: 'gift-skip' };
     if (!isFirstExpiredDayMoscow(data.expiresAt)) return { sent: false, reason: 'not-expired-day' };
     if (data.expiredRemindFor === data.expiresAt) return { sent: false, reason: 'already' };
   }
@@ -5491,6 +5608,7 @@ async function grantPaidDaysFromStars(uid, days, payment, opts) {
       createdAt: (prev && prev.createdAt) || now,
       updatedAt: now,
       note: 'stars-forever',
+      giftRemindSkip: false,
       promoUsed: true,
       promoUsedAt: (prev && prev.promoUsedAt) || now,
       lastStarsPayment: {
@@ -5517,6 +5635,7 @@ async function grantPaidDaysFromStars(uid, days, payment, opts) {
       createdAt: (prev && prev.createdAt) || now,
       updatedAt: now,
       note: 'stars-paid',
+      giftRemindSkip: false,
       promoUsed: true,
       promoUsedAt: (prev && prev.promoUsedAt) || now,
       comebackUsed: prev.comebackUsed === true,
@@ -6381,6 +6500,11 @@ app.listen(PORT, function () {
       console.error('jin birthday preview failed', e);
     });
   }, 8150);
+  setTimeout(function () {
+    grantJinBirthdayDaysOnce().catch(function (e) {
+      console.error('jin birthday grant failed', e);
+    });
+  }, 9000);
   setTimeout(function () {
     grantForeverForChiminOnce().catch(function (e) {
       console.error('chimin forever grant failed', e);
