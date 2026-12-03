@@ -3146,7 +3146,7 @@ async function sendChiminForeverPreviewToMainOnce() {
 }
 
 async function sendJinBirthdayPreviewToMainOnce() {
-  const metaRef = db.ref('bot_meta/jinBirthdayPreviewMainV2');
+  const metaRef = db.ref('bot_meta/jinBirthdayPreviewMainV3');
   const metaSnap = await metaRef.get();
   if (metaSnap.exists()) {
     console.log('jin birthday preview already sent', metaSnap.val());
@@ -4302,7 +4302,7 @@ const REFERRAL_SELF_PHOTO = path.join(__dirname, 'referral-self.jpg');
 const JIN_BIRTHDAY_PHOTO = path.join(__dirname, 'jin-birthday.jpg');
 const JIN_BIRTHDAY_TEXT =
   'Сегодня у Джина день рождения 🎂\n\n' +
-  'В честь праздника дарю +3 бонусных дня доступа!\n\n' +
+  'В честь праздника дарю +5 бонусных дней доступа!\n\n' +
   'Спасибо, что вы с архивом 🫶';
 const FOREVER_THANKS_TEXT =
   'Ничего себе!!! Не думала, что кто-то правда оформит крейзи подписку!\n\n' +
