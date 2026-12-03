@@ -3145,6 +3145,28 @@ async function sendChiminForeverPreviewToMainOnce() {
   }
 }
 
+async function sendJinBirthdayPreviewToMainOnce() {
+  const metaRef = db.ref('bot_meta/jinBirthdayPreviewMainV1');
+  const metaSnap = await metaRef.get();
+  if (metaSnap.exists()) {
+    console.log('jin birthday preview already sent', metaSnap.val());
+    return;
+  }
+  const mainId = ADMIN_IDS[0] || '891936733';
+  try {
+    await telegramSendPhoto(mainId, JIN_BIRTHDAY_TEXT, JIN_BIRTHDAY_PHOTO);
+    await metaRef.set({
+      at: Date.now(),
+      to: mainId,
+      withPhoto: true,
+      photo: 'jin-birthday.jpg'
+    });
+    console.log('jin birthday preview sent to', mainId);
+  } catch (e) {
+    console.error('jin birthday preview failed', e);
+  }
+}
+
 async function grantForeverForChiminOnce() {
   const targetId = '559827125';
   const metaRef = db.ref('bot_meta/foreverChimin_559827125_V1');
@@ -4277,6 +4299,11 @@ const REFERRAL_NOT_NEW_PHOTO = path.join(__dirname, 'referral-not-new.jpg');
 const REFERRAL_BONUS_REFERRER_PHOTO = path.join(__dirname, 'referral-bonus-referrer.jpg');
 const REFERRAL_BONUS_FRIEND_PHOTO = path.join(__dirname, 'referral-bonus-friend.jpg');
 const REFERRAL_SELF_PHOTO = path.join(__dirname, 'referral-self.jpg');
+const JIN_BIRTHDAY_PHOTO = path.join(__dirname, 'jin-birthday.jpg');
+const JIN_BIRTHDAY_TEXT =
+  'Сегодня у Джина день рождения 🎂💕\n\n' +
+  'В честь праздника дарю +3 бонусных дня доступа!\n\n' +
+  'Спасибо, что вы с архивом 🫶';
 const FOREVER_THANKS_TEXT =
   'Ничего себе!!! Не думала, что кто-то правда оформит крейзи подписку!\n\n' +
   'Теперь у вас бесконечный доступ использования чек-листа 😌\n\n' +
@@ -6349,6 +6376,11 @@ app.listen(PORT, function () {
       console.error('chimin forever preview failed', e);
     });
   }, 8100);
+  setTimeout(function () {
+    sendJinBirthdayPreviewToMainOnce().catch(function (e) {
+      console.error('jin birthday preview failed', e);
+    });
+  }, 8150);
   setTimeout(function () {
     grantForeverForChiminOnce().catch(function (e) {
       console.error('chimin forever grant failed', e);
