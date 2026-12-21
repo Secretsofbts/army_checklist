@@ -1,0 +1,17 @@
+---
+description: Давать рабочие ссылки Mini App в Telegram, не github.io
+alwaysApply: true
+---
+
+# Ссылки на страницы чек-листа
+
+Когда пользователь просит ссылку, сразу давать **бот**, не сайт GitHub Pages:
+
+`https://t.me/army_checklist_bot?startapp=имя-файла-без-html`
+
+Правила:
+- Параметр только **строчными** буквами (Telegram и GitHub иначе дают 404).
+- Дефисы можно: `run-jin`, `jin-2026-hb`.
+- Не давать `https://secretsofbts.github.io/...`, если не попросили именно сайт.
+- Файлы с заглавными буквами (`jin-2026-HB.html`) в ссылке всё равно писать маленькими: `startapp=jin-2026-hb`. В `armyStartTarget` уже есть `-hb` → `-HB.html`.
+- Перед отправкой мысленно проверить: `startapp` = имя файла в нижнем регистре без `.html`.

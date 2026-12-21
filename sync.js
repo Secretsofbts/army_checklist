@@ -2773,8 +2773,11 @@ function getCombinedYearStats(yearKey) {
     };
     const key = String(param || '').toLowerCase();
     let target = aliases[key];
-    if (!target) target = key.replace(/\.html$/, '') + '.html';
-    if (!/^[a-z0-9_-]+\.html$/.test(target)) return '';
+    if (!target) {
+      target = key.replace(/\.html$/, '') + '.html';
+      if (/-hb\.html$/.test(target)) target = target.replace(/-hb\.html$/, '-HB.html');
+    }
+    if (!/^[a-zA-Z0-9_-]+\.html$/.test(target)) return '';
     return target;
   }
 
