@@ -2303,7 +2303,7 @@ const YEAR_OWN_TOTALS = {
     'comeback': 28,
     'jin-2015-2022': 29,
     'jin-2023-2025': 18,
-    'jin-2026-HB': 1,
+    'jin-2026-HB': 2,
     'namjoon-2015-2022': 30,
     'namjoon-2023-2025': 17,
     'namjoon-2026-HB': 2,
