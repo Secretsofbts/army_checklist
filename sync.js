@@ -2766,7 +2766,10 @@ function getCombinedYearStats(yearKey) {
       'admin-receipts': 'admin-receipts.html',
       'cheki': 'admin-receipts.html',
       'admin-stats': 'admin-stats.html',
-      'adminstats': 'admin-stats.html'
+      'adminstats': 'admin-stats.html',
+      'jin-2026-hb': 'jin-2026-HB.html',
+      'namjoon-2026-hb': 'namjoon-2026-HB.html',
+      'hoseok-2026-hb': 'hoseok-2026-HB.html'
     };
     const key = String(param || '').toLowerCase();
     let target = aliases[key];
