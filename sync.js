@@ -2477,7 +2477,7 @@ const YEAR_OWN_TOTALS = {
   'concert-wt-love-yourself-ny': 2,
   'concert-lysy-seoul-final-dvd': 12,
   'concert-arirang-tour': 12,
-  'concert-runseokjin-ep-tour': 3,
+  'concert-runseokjin-ep-tour': 5,
   'fm-3rd-muster': 3,
     'fm-jp-vol3': 8,
   'other-shows-star-bromance-minwoo-jungkook': 5,
