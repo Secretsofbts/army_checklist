@@ -2450,7 +2450,7 @@ const YEAR_OWN_TOTALS = {
   'mcountdown-2023': 3,
     'mcountdown-2025': 1,
   'sleepy-interview': 7,
-  'interviews-2026': 3,
+  'interviews-2026': 4,
   'learn-korean': 20,
     'fm-0613': 16,
   'bts-festa-2014': 5,
