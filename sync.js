@@ -2299,7 +2299,7 @@ const YEAR_OWN_TOTALS = {
     'taehyung-2015-2022': 25,
     'taehyung-2023-2024': 33,
     'taehyung-2025': 25,
-    'taehyung-2026': 8,
+    'taehyung-2026': 9,
     'comeback': 28,
     'jin-2015-2022': 29,
     'jin-2023-2025': 18,
