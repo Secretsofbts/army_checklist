@@ -2325,7 +2325,7 @@ const YEAR_OWN_TOTALS = {
     'somepeople-2023-2025': 20,
     'somepeople-2026': 7,
     'vlog-jungkook': 14,
-    'vlog-v': 13,
+    'vlog-v': 14,
     'vlog-jin': 13,
     'vlog-jimin': 23,
     'vlog-namjoon': 25,

@@ -7,7 +7,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script src="sync.js?v=197"></script>
+  <script src="sync.js?v=198"></script>
   <title>VLOGs V</title>
   <style>
     body {
@@ -55,7 +55,7 @@
     }
     .done .date-chip { background: #f0f0f0; color: #bbb; }
     .text { flex: 1; cursor: pointer; color: #333; }
-    .done .text { color: #bbb; text-decoration: line-through; }
+    .text.done { color: #bbb; text-decoration: line-through; }
     .link { color: #999; text-decoration: none; font-size: 13px; flex-shrink: 0; }
         .footer-link {
       display: block;
@@ -98,7 +98,8 @@
       { date: "140927", name: "V", link: "https://t.me/violent_arhive/1189" },
       { date: "141022", name: "V", link: "https://t.me/violent_arhive/1207" },
       { date: "170521", name: "V", link: "https://t.me/violent_arhive/1139" },
-      { date: "181004", name: "Влог Тэхёна", link: "https://t.me/violent_arhive/1109" }
+      { date: "181004", name: "Влог Тэхёна", link: "https://t.me/violent_arhive/1109" },
+      { date: "261221", name: "В Латинской Америке", link: "https://t.me/violent_arhive/5749" }
     ];
 
     const listEl = document.getElementById('list');
@@ -122,15 +123,18 @@
       if (localStorage.getItem(id) === 'true') {
         box.checked = true;
         row.classList.add('done');
+        span.classList.add('done');
       }
       function toggle() {
         box.checked = !box.checked;
         setChecked(id, box.checked);
         row.classList.toggle('done', box.checked);
+        span.classList.toggle('done', box.checked);
       }
       box.addEventListener('change', () => {
         setChecked(id, box.checked);
         row.classList.toggle('done', box.checked);
+        span.classList.toggle('done', box.checked);
         updateProgress();
       });
       span.addEventListener('click', () => { toggle(); updateProgress(); });
