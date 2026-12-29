@@ -1015,6 +1015,7 @@ async function recordGift(row) {
 
 function giftTitleForKind(kind, days, forever) {
   if (kind === 'jin-birthday') return 'День рождения Джина: +5 дней';
+  if (kind === 'tae-birthday') return 'День рождения Тэхёна: +5 дней';
   if (kind === 'comeback') return 'Вернулась в чек-лист: +5 дней';
   if (kind === 'forever-early') return 'Бессрок за ранний донат';
   if (kind === 'forever-chimin') return 'Бессрок за Чимини';
@@ -3508,6 +3509,292 @@ async function broadcastJinBirthdayOnce() {
   });
 }
 
+function taeBirthdayDue(now) {
+  const parts = moscowParts(now || Date.now());
+  if (parts.dateKey > TAE_BIRTHDAY_DATE) return true;
+  if (parts.dateKey < TAE_BIRTHDAY_DATE) return false;
+  return parts.hour >= TAE_BIRTHDAY_HOUR;
+}
+
+async function setTestAccountHundredDaysOnce() {
+  const metaRef = db.ref('bot_meta/taeBirthdayTest100V1');
+  const metaSnap = await metaRef.get();
+  if (metaSnap.exists()) {
+    console.log('tae birthday test 100 already done', metaSnap.val());
+    return;
+  }
+  const testId = FORCE_TEST_IDS[0] || '2055929706';
+  const now = Date.now();
+  const ref = subscriptionRef(testId);
+  const snap = await ref.get();
+  const prev = snap.exists() ? (snap.val() || {}) : {};
+  const expiresAt = moscowMidnightPlusDays(now, 100);
+  await ref.set({
+    active: true,
+    trial: false,
+    forever: false,
+    expiresAt: expiresAt,
+    paidDays: 100,
+    createdAt: prev.createdAt || now,
+    updatedAt: now,
+    giftRemindSkip: false,
+    note: 'tae-birthday-test-100',
+    promoUsed: prev.promoUsed === true,
+    promoUsedAt: prev.promoUsedAt || null
+  });
+  try {
+    await syncAccessToRegistry(testId, {
+      forever: false,
+      expiresAt: expiresAt,
+      trial: false
+    });
+  } catch (e) {}
+  await metaRef.set({
+    at: now,
+    to: testId,
+    days: 100,
+    expiresAt: expiresAt
+  });
+  console.log('tae birthday test set to 100 days', testId, expiresAt);
+}
+
+async function grantTaeBirthdayDaysOnce() {
+  const metaRef = db.ref('bot_meta/taeBirthdayGrant5V1');
+  const metaSnap = await metaRef.get();
+  if (metaSnap.exists() && metaSnap.val() && metaSnap.val().status === 'done') {
+    console.log('tae birthday grant already done', metaSnap.val());
+    return;
+  }
+  await metaRef.set({ at: Date.now(), status: 'running' });
+  const now = Date.now();
+  const ids = {};
+  try {
+    const regSnap = await db.ref('user_registry').get();
+    if (regSnap.exists()) {
+      Object.keys(regSnap.val() || {}).forEach(function (id) { ids[id] = true; });
+    }
+  } catch (e) {
+    console.error('tae birthday registry read failed', e);
+  }
+  try {
+    const subSnap = await db.ref('subscriptions').get();
+    if (subSnap.exists()) {
+      Object.keys(subSnap.val() || {}).forEach(function (id) { ids[id] = true; });
+    }
+  } catch (e2) {
+    console.error('tae birthday subscriptions read failed', e2);
+  }
+  FORCE_TEST_IDS.forEach(function (id) { if (id) ids[id] = true; });
+  const list = Object.keys(ids);
+  const stats = {
+    people: list.length,
+    granted: 0,
+    stacked: 0,
+    giftOnly: 0,
+    skippedForever: 0,
+    skippedAdmin: 0,
+    errors: 0
+  };
+  for (let i = 0; i < list.length; i++) {
+    const uid = String(list[i] || '');
+    if (!/^\d+$/.test(uid) || Number(uid) <= 0) continue;
+    if (ADMIN_IDS.indexOf(uid) !== -1) {
+      stats.skippedAdmin += 1;
+      continue;
+    }
+    if (FOREVER_IDS.indexOf(uid) !== -1) {
+      stats.skippedForever += 1;
+      continue;
+    }
+    try {
+      const ref = subscriptionRef(uid);
+      const snap = await ref.get();
+      const prev = snap.exists() ? (snap.val() || {}) : {};
+      if (prev.forever === true) {
+        stats.skippedForever += 1;
+        continue;
+      }
+      const hadAccess = hasActiveAccess(prev, now);
+      const stacked = !!(hadAccess && !prev.giftRemindSkip);
+      const leftover = leftoverInclusiveDays(prev.expiresAt, now);
+      const expiresAt = stacked && typeof prev.expiresAt === 'number'
+        ? moscowMidnightPlusDays(prev.expiresAt, TAE_BIRTHDAY_DAYS)
+        : paidExpiresAtFrom(now, TAE_BIRTHDAY_DAYS);
+      const patch = {
+        active: true,
+        forever: false,
+        expiresAt: expiresAt,
+        updatedAt: now,
+        taeBirthdayGrant5At: now,
+        giftRemindSkip: !stacked,
+        paidDays: leftover + TAE_BIRTHDAY_DAYS
+      };
+      if (!snap.exists()) {
+        patch.createdAt = now;
+        patch.trial = false;
+        patch.note = 'tae-birthday-5-gift';
+      } else if (stacked) {
+        patch.note = String(prev.note || '') + '|tae-birthday-5-stack';
+      } else {
+        patch.trial = false;
+        patch.note = 'tae-birthday-5-gift';
+      }
+      await ref.update(patch);
+      await recordGift({
+        id: giftLogId('tae-birthday-5', uid),
+        userId: uid,
+        kind: 'tae-birthday',
+        title: giftTitleForKind('tae-birthday', TAE_BIRTHDAY_DAYS, false),
+        days: TAE_BIRTHDAY_DAYS,
+        stacked: stacked,
+        at: now,
+        note: patch.note || '',
+        grantedBy: 'system'
+      });
+      try {
+        await syncAccessToRegistry(uid, {
+          forever: false,
+          expiresAt: expiresAt,
+          trial: stacked ? !!prev.trial : false
+        });
+      } catch (regErr) {}
+      stats.granted += 1;
+      if (stacked) stats.stacked += 1;
+      else stats.giftOnly += 1;
+    } catch (e) {
+      stats.errors += 1;
+      console.error('tae birthday grant failed', uid, e);
+    }
+  }
+  await metaRef.set({
+    at: Date.now(),
+    status: 'done',
+    days: TAE_BIRTHDAY_DAYS,
+    stats: stats
+  });
+  console.log('tae birthday grant done', stats);
+}
+
+async function broadcastTaeBirthdayOnce() {
+  const metaRef = db.ref('bot_meta/taeBirthdayBroadcastV1');
+  const metaSnap = await metaRef.get();
+  const prev = metaSnap.exists() ? (metaSnap.val() || {}) : {};
+  if (prev.status === 'done') {
+    console.log('tae birthday broadcast already done', prev);
+    return;
+  }
+  if (!fs.existsSync(TAE_BIRTHDAY_PHOTO)) {
+    console.error('tae birthday photo missing', TAE_BIRTHDAY_PHOTO);
+    return;
+  }
+  const ids = {};
+  try {
+    const regSnap = await db.ref('user_registry').get();
+    const regs = regSnap.exists() ? (regSnap.val() || {}) : {};
+    Object.keys(regs).forEach(function (uid) {
+      if (uid) ids[String(uid)] = true;
+    });
+  } catch (e) {
+    console.error('tae birthday broadcast registry failed', e);
+  }
+  try {
+    const subSnap = await db.ref('subscriptions').get();
+    const subs = subSnap.exists() ? (subSnap.val() || {}) : {};
+    Object.keys(subs).forEach(function (uid) {
+      if (uid) ids[String(uid)] = true;
+    });
+  } catch (e) {
+    console.error('tae birthday broadcast subscriptions failed', e);
+  }
+  FORCE_TEST_IDS.forEach(function (id) { if (id) ids[String(id)] = true; });
+  const list = Object.keys(ids).filter(function (uid) {
+    if (!/^\d+$/.test(uid) || Number(uid) <= 0) return false;
+    if (ADMIN_IDS.indexOf(uid) !== -1) return false;
+    if (FOREVER_IDS.indexOf(uid) !== -1) return false;
+    return true;
+  });
+  let sent = parseInt(prev.sent, 10) || 0;
+  let failed = parseInt(prev.failed, 10) || 0;
+  let skippedForever = parseInt(prev.skippedForever, 10) || 0;
+  let start = parseInt(prev.nextIndex, 10) || 0;
+  if (start < 0) start = 0;
+  await metaRef.set({
+    status: 'running',
+    at: Date.now(),
+    total: list.length,
+    nextIndex: start,
+    sent: sent,
+    failed: failed,
+    skippedForever: skippedForever
+  });
+  for (let i = start; i < list.length; i++) {
+    const uid = list[i];
+    try {
+      const subSnap = await subscriptionRef(uid).get();
+      const sub = subSnap.exists() ? (subSnap.val() || {}) : {};
+      if (sub.forever === true) {
+        skippedForever += 1;
+      } else {
+        await telegramSendPhoto(uid, TAE_BIRTHDAY_TEXT, TAE_BIRTHDAY_PHOTO);
+        sent += 1;
+      }
+    } catch (e) {
+      failed += 1;
+    }
+    if (i % 20 === 0) {
+      try {
+        await metaRef.set({
+          status: 'running',
+          at: Date.now(),
+          total: list.length,
+          nextIndex: i + 1,
+          sent: sent,
+          failed: failed,
+          skippedForever: skippedForever
+        });
+      } catch (saveErr) {}
+    }
+    await new Promise(function (resolve) { setTimeout(resolve, 50); });
+  }
+  await metaRef.set({
+    status: 'done',
+    at: Date.now(),
+    total: list.length,
+    sent: sent,
+    failed: failed,
+    skippedForever: skippedForever
+  });
+  console.log('tae birthday broadcast done', {
+    sent: sent,
+    failed: failed,
+    skippedForever: skippedForever,
+    total: list.length
+  });
+}
+
+var taeBirthdayRunLock = false;
+async function runTaeBirthdayIfDue() {
+  if (taeBirthdayRunLock) return;
+  if (!taeBirthdayDue(Date.now())) return;
+  taeBirthdayRunLock = true;
+  try {
+    await grantTaeBirthdayDaysOnce();
+    await broadcastTaeBirthdayOnce();
+  } catch (e) {
+    console.error('tae birthday run failed', e);
+  } finally {
+    taeBirthdayRunLock = false;
+  }
+}
+
+function scheduleTaeBirthday() {
+  setInterval(function () {
+    runTaeBirthdayIfDue().catch(function (e) {
+      console.error('tae birthday schedule failed', e);
+    });
+  }, 30000);
+}
+
 async function grantForeverForChiminOnce() {
   const targetId = '559827125';
   const metaRef = db.ref('bot_meta/foreverChimin_559827125_V1');
@@ -4756,6 +5043,14 @@ const JIN_BIRTHDAY_PHOTO = path.join(__dirname, 'jin-birthday.jpg');
 const JIN_BIRTHDAY_DAYS = 5;
 const JIN_BIRTHDAY_TEXT =
   'Сегодня у Джина день рождения 🎂\n\n' +
+  'В честь праздника дарю +5 бонусных дней доступа!\n\n' +
+  'Спасибо, что вы с архивом 🫶';
+const TAE_BIRTHDAY_PHOTO = path.join(__dirname, 'tae-birthday.jpg');
+const TAE_BIRTHDAY_DAYS = 5;
+const TAE_BIRTHDAY_DATE = '2026-12-30';
+const TAE_BIRTHDAY_HOUR = 12;
+const TAE_BIRTHDAY_TEXT =
+  'Сегодня у Тэхёна день рождения 🎂\n\n' +
   'В честь праздника дарю +5 бонусных дней доступа!\n\n' +
   'Спасибо, что вы с архивом 🫶';
 const FOREVER_THANKS_TEXT =
@@ -6679,6 +6974,7 @@ app.listen(PORT, function () {
   console.log('yookassa', yookassaReady() ? 'ready shop=' + YOOKASSA_SHOP_ID : 'not configured');
   console.log('moy-nalog', moyNalogReady() ? 'ready login=' + MOY_NALOG_LOGIN : 'not configured');
   scheduleSubscriptionReminders();
+  scheduleTaeBirthday();
   ensureTelegramWebhook();
   ensureBotCommands();
   // Догонка успешных платежей ЮKassa (если HTTP-уведомление не дошло)
@@ -6725,6 +7021,16 @@ app.listen(PORT, function () {
       console.error('forever yookassa repair failed', e);
     });
   }, 14000);
+  setTimeout(function () {
+    setTestAccountHundredDaysOnce().catch(function (e) {
+      console.error('tae birthday test 100 failed', e);
+    });
+  }, 12000);
+  setTimeout(function () {
+    runTaeBirthdayIfDue().catch(function (e) {
+      console.error('tae birthday boot check failed', e);
+    });
+  }, 18000);
   applyForceTestAccountOnBoot().catch(function (e) {
     console.error('force test account boot failed', e);
   });
