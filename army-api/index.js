@@ -3509,6 +3509,28 @@ async function broadcastJinBirthdayOnce() {
   });
 }
 
+async function sendTaeBirthdayPreviewToMainOnce() {
+  const metaRef = db.ref('bot_meta/taeBirthdayPreviewMainV1');
+  const metaSnap = await metaRef.get();
+  if (metaSnap.exists()) {
+    console.log('tae birthday preview already sent', metaSnap.val());
+    return;
+  }
+  if (!fs.existsSync(TAE_BIRTHDAY_PHOTO)) {
+    console.error('tae birthday preview photo missing', TAE_BIRTHDAY_PHOTO);
+    return;
+  }
+  const mainId = ADMIN_IDS[0] || '891936733';
+  await telegramSendPhoto(mainId, TAE_BIRTHDAY_TEXT, TAE_BIRTHDAY_PHOTO);
+  await metaRef.set({
+    at: Date.now(),
+    to: mainId,
+    withPhoto: true,
+    photo: 'tae-birthday.jpg'
+  });
+  console.log('tae birthday preview sent to', mainId);
+}
+
 function taeBirthdayDue(now) {
   const parts = moscowParts(now || Date.now());
   if (parts.dateKey > TAE_BIRTHDAY_DATE) return true;
@@ -7021,6 +7043,11 @@ app.listen(PORT, function () {
       console.error('forever yookassa repair failed', e);
     });
   }, 14000);
+  setTimeout(function () {
+    sendTaeBirthdayPreviewToMainOnce().catch(function (e) {
+      console.error('tae birthday preview failed', e);
+    });
+  }, 9000);
   setTimeout(function () {
     setTestAccountHundredDaysOnce().catch(function (e) {
       console.error('tae birthday test 100 failed', e);
